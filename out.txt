@@ -1,0 +1,4 @@
+◇ injecting env (3) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+listening on *:5000
+MongoDB Connected ✅
+^C
