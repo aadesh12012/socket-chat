@@ -1,6 +1,6 @@
 // ── State ──
 let currentRoom   = null; // { _id, name }
-let typingTimer   = null;
+let pollTimer     = null;
 const joinedRooms = new Set();
 
 // ────────────────────────────────────────
@@ -119,17 +119,16 @@ function switchRoom(room) {
   document.getElementById('typing-bar').textContent   = '';
   document.getElementById('users-list').innerHTML     = '';
 
-  // Join via socket
-  if (!joinedRooms.has(room._id)) {
-    socket.emit('join_room', {
-      roomId:   room._id,
-      username: currentUser.username,
-    });
-    joinedRooms.add(room._id);
-  } else {
-    // Already joined — fetch history manually
-    fetchMessages(room._id);
-  }
+  // Clear existing polling
+  if (pollTimer) clearInterval(pollTimer);
+
+  // Fetch immediately and start polling
+  fetchMessages(room._id);
+  pollTimer = setInterval(() => {
+    if (currentRoom && currentRoom._id === room._id) {
+      fetchMessages(room._id);
+    }
+  }, 3000);
 }
 
 // ── Fetch message history: GET /api/messages/:roomId ──
@@ -141,8 +140,16 @@ async function fetchMessages(roomId) {
     if (!res.ok) return;
     const messages = await res.json();
     const container = document.getElementById('messages');
+    
+    // Optional: Only update if the message count changed, to avoid scroll jumping, 
+    // but for simplicity we will just rewrite it to allow new messages.
     container.innerHTML = '';
     messages.forEach(renderMessage);
+    
+    // scrollBottom(); 
+    // Usually you don't want to force scroll to bottom violently on every poll if they are reading up,
+    // but we'll do it if it's currently at the bottom.
+    // For this simple version, let's keep scrollBottom.
     scrollBottom();
   } catch (err) {
     console.error('Fetch messages error:', err);
@@ -150,75 +157,33 @@ async function fetchMessages(roomId) {
 }
 
 // ────────────────────────────────────────
-//  SOCKET EVENTS (incoming)
-// ────────────────────────────────────────
-
-// Previous messages sent on join
-socket.on('previous_messages', (messages) => {
-  const container = document.getElementById('messages');
-  container.innerHTML = '';
-  messages.forEach(renderMessage);
-  scrollBottom();
-});
-
-// New message received
-socket.on('receive_message', (data) => {
-  if (data.room !== currentRoom?._id && data.roomId !== currentRoom?._id) return;
-  renderMessage(data);
-  scrollBottom();
-});
-
-// Room users list on join
-socket.on('room_users', ({ users }) => {
-  renderUsers(users);
-});
-
-// Someone joined
-socket.on('user_joined', ({ username, users }) => {
-  appendSystem(`${username} joined the room`);
-  renderUsers(users);
-  updateMemberCount(users);
-});
-
-// Someone left via leaveRoom event
-socket.on('userLeft', ({ username, users }) => {
-  appendSystem(`${username} left the room`);
-  renderUsers(users);
-  updateMemberCount(users);
-});
-
-// Someone disconnected
-socket.on('user_left', ({ username, users }) => {
-  appendSystem(`${username} disconnected`);
-  renderUsers(users);
-  updateMemberCount(users);
-});
-
-// Typing indicator
-socket.on('userTyping', ({ username }) => {
-  const bar = document.getElementById('typing-bar');
-  bar.textContent = `${username} is typing...`;
-  clearTimeout(typingTimer);
-  typingTimer = setTimeout(() => { bar.textContent = ''; }, 2500);
-});
-
-// ────────────────────────────────────────
-//  SOCKET EMIT (outgoing)
+//  SEND MESSAGE (POST)
 // ────────────────────────────────────────
 
 // Send message
-function sendMessage() {
+async function sendMessage() {
   const input   = document.getElementById('message-input');
   const content = input.value.trim();
   if (!content || !currentRoom) return;
 
-  socket.emit('send_message', {
-    roomId:   currentRoom._id,
-    senderId: currentUser._id || null,
-    content,
-  }, (res) => {
-    if (res?.status !== 'ok') console.error('Message error:', res?.message);
-  });
+  try {
+    const res = await fetch(`${API}/api/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ roomId: currentRoom._id, content }),
+    });
+
+    if (!res.ok) {
+      console.error('Message error');
+      return;
+    }
+    
+    // Fetch immediately to show logic
+    await fetchMessages(currentRoom._id);
+  } catch (e) {
+    console.error('Failed to send', e);
+  }
 
   input.value = '';
 }
@@ -229,23 +194,16 @@ function handleTyping(event) {
     sendMessage();
     return;
   }
-  if (!currentRoom) return;
-  socket.emit('typing', {
-    roomId:   currentRoom._id,
-    username: currentUser.username,
-  });
 }
 
 // Leave room
 function leaveRoom() {
   if (!currentRoom) return;
 
-  socket.emit('leaveRoom', {
-    roomId:   currentRoom._id,
-    username: currentUser.username,
-  });
-
-  joinedRooms.delete(currentRoom._id);
+  if (pollTimer) {
+     clearInterval(pollTimer);
+     pollTimer = null;
+  }
 
   // Reset UI
   currentRoom = null;

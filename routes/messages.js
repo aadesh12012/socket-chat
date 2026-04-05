@@ -17,4 +17,28 @@ router.get("/api/messages/:roomId",logincheck, async (req, res) => {
   }
 });
 
+router.post("/api/messages", logincheck, async (req, res) => {
+  try {
+    const { roomId, content } = req.body;
+    const senderId = req.user.id; // from logincheck
+
+    if (!roomId || !senderId || !content) {
+      return res.status(400).json({ message: 'Missing required fields' });
+    }
+
+    const newMessage = await message.create({
+      content,
+      sender: senderId,
+      room: roomId,
+    });
+
+    const populated = await newMessage.populate('sender', 'username');
+
+    res.status(201).json(populated);
+  } catch (error) {
+    console.error('Error sending message:', error.message);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
 module.exports = router;

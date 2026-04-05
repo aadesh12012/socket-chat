@@ -1,7 +1,7 @@
 // ── State ──
 let currentUser = null; // { _id, username, email }
 
-const API = 'http://localhost:5000';
+const API = '';
 
 // ── Toggle forms ──
 function showRegister() {
