@@ -6,9 +6,14 @@ const roomSchema = new mongoose.Schema({
         required: true,
         unique: true,
     },
+    password: {
+        type: String,
+        default: null, // null = no password (open room)
+    },
     createdBy: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User',
+        required: true,
     },
     members: [
         {
@@ -16,6 +21,6 @@ const roomSchema = new mongoose.Schema({
             ref: 'User',
         },
     ],
-});
+}, { timestamps: true });
 
 module.exports = mongoose.model('Room', roomSchema);
